@@ -2,7 +2,7 @@ bcrypt==4.0.1
 cryptography
 fastapi
 uvicorn
-pysycopg2-binary
+psycopg2-binary
 PyMySQL
 python-jose
 python-multipart
