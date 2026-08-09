@@ -13,7 +13,7 @@ from jose import jwt, JWTError
 
 router = APIRouter()
 bcrypt_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
-OAuth2_bearer = OAuth2PasswordBearer(tokenUrl="login")
+OAuth2_bearer = OAuth2PasswordBearer(tokenUrl="/auth/login")
 
 SECRET_KEY = "gy4RbvpY1aT5dm3zAtFRXP7pTNX9a12V"
 ALGORITHM = "HS256"
@@ -33,19 +33,13 @@ db_dependency = Annotated[Session, Depends(get_db)]
 class CreateUser(BaseModel):
     email: str
     username: str
-    first_name: str
-    last_name: str
     hash_password: str
-    role: str
-    phone_number: str 
 
 
 class UpdateUser(BaseModel):
     email: Optional[str] = Field(default=None)
     username: Optional[str] = Field(default=None)
-    first_name: Optional[str] = Field(default=None)
-    last_name: Optional[str] = Field(default=None)
-    phone_number: Optional[str] = Field(default=None)
+
 
 class UpdatePassword(BaseModel):
     current_password: str
@@ -61,8 +55,8 @@ def authenticate_user(db: Session, username: str, password: str):
         return False
     return user
 
-def create_access_token(username:str, user_id:int,role:str,expires_delta: timedelta):
-    encode = {"sub": username, "id": user_id,'role': role}
+def create_access_token(username:str, user_id:int,expires_delta: timedelta):
+    encode = {"sub": username, "id": user_id}
     expire = datetime.now(timezone.utc) + expires_delta
     encode.update({"exp": expire})
     token = jwt.encode(encode, SECRET_KEY, algorithm=ALGORITHM)
@@ -74,27 +68,21 @@ def get_current_user(token: Annotated[str, Depends(OAuth2_bearer)]):
         payload = jwt.decode(token, SECRET_KEY, algorithms=[ALGORITHM])
         username: str = payload.get("sub")
         user_id: int = payload.get("id")
-        role: str = payload.get("role")
         if username is None or user_id is None:
            raise HTTPException(status_code=404, detail="User not found")
-        return {"username": username, "id": user_id, "role": role}
+        return {"username": username, "id": user_id}
     except JWTError:
         raise HTTPException(status_code=404, detail="Invalid token")
 
 
 user_dependency = Annotated[dict, Depends(get_current_user)]
 
-@router.post("/createuser/")
+@router.post("/auth/register")
 def create_users(db: db_dependency, new_user: CreateUser):
     user_model = Users(
         email=new_user.email,
         username=new_user.username, 
-        first_name=new_user.first_name,
-        last_name=new_user.last_name,
-        hashed_password=bcrypt_context.hash(new_user.hash_password),
-        is_active=True,
-        role=new_user.role,
-        phone_number=new_user.phone_number
+        hashed_password=bcrypt_context.hash(new_user.hash_password)
     )
     db.add(user_model)
     db.commit()
@@ -102,16 +90,16 @@ def create_users(db: db_dependency, new_user: CreateUser):
     return JSONResponse(content={"message": "User created successfully"}, status_code=201)
 
 
-@router.post("/login/")
+@router.post("/auth/login")
 def login_user(db: db_dependency, form_data: Annotated[OAuth2PasswordRequestForm, Depends()]):
     user = authenticate_user(db, form_data.username, form_data.password)
     if not user:
         return JSONResponse(content={"message": "Failed to authenticate user"}, status_code=401)
-    access_token = create_access_token(user.username, user.id, user.role, timedelta(minutes=ACCESS_TOKEN_EXPIRE_MINUTES))
+    access_token = create_access_token(user.username, user.id, timedelta(minutes=ACCESS_TOKEN_EXPIRE_MINUTES))
     return JSONResponse(content={"access_token": access_token, "token_type": "bearer"}, status_code=200)
 
 
-@router.put("/edituser")
+@router.put("/auth/update")
 def update_user(user: user_dependency, db: db_dependency, update_user: UpdateUser):
     if user is None:
         raise HTTPException(status_code=401, detail="Unauthorized")
@@ -126,7 +114,7 @@ def update_user(user: user_dependency, db: db_dependency, update_user: UpdateUse
 
 
 
-@router.put("/passwordchange")
+@router.put("/auth/passwordchange")
 def update_password(user: user_dependency, db: db_dependency, update_password: UpdatePassword):
     if user is None:
         raise HTTPException(status_code=401, detail="Unauthorized")
